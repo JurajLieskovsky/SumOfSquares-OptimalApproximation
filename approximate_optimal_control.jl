@@ -3,6 +3,7 @@ using Infiltrator
 using DynamicPolynomials
 using SumOfSquares
 using LinearAlgebra
+using SpecialFunctions
 
 using Mosek, MosekTools
 
@@ -11,30 +12,64 @@ using Plots
 
 # system states
 @polyvar s c ω
-x = [c, s, ω]
+x = [s, c, ω]
 
 # lyapunov function monomials
-n = monomials(x, 0:2)
-m = length(n)
+deg = 0:2
 
-# utility for generating a state of the polynomial system
-state_generator(θ, ω) = [cos(θ/2), sin(θ/2), ω]
+n = monomials(x, deg)
 
-# region parameters
-ω_range = 10
+# # Region of interest
+# The region of interest is essentially the surface of a cylinder defined
+# by: `s^2 + c^2 == 1 && lower <= ω <= upper`
 
-# integration weights
-N = 20
-ω_step = ω_range / N
-θ_step = pi / N
+lower = -pi
+upper = pi
 
-integration_weights = zeros(m)
+# # Integration weights
+# For the objective function, we need the weights by which to multiply
+# every coefficient of the value function to evaluate its integral on
+# the region of interest.
 
-for ω in -ω_range:ω_step:ω_range, θ in -pi:θ_step:pi
-    xk = state_generator(θ, ω)
-    integration_weights .+= map(p -> p(xk), n)
+weights = ones(length(n))
+
+# We use exact formulas using the beta function identities for
+# sin(θ) and cos(θ) on the unit circle for weights:
+
+for a in deg, b in deg
+    # find all rows with specific degree
+    idx = findall(e -> degree.(e, c) == a && degree(e, s) == b, n)
+
+    # beta function formula if both are even, otherwise zero
+    if (a % 2 == 0) && (b % 2 == 0)
+        weights[idx] *= 2 * beta(a / 2 + 0.5, b / 2 + 0.5)
+    else
+        weights[idx] .= 0
+    end
 end
 
+# And exact integrals for the angular velocity range
+
+poly_int(d, ξ) = ξ^(d + 1) / (d + 1)
+
+for k in deg
+    # find all rows with specific degree
+    idx = findall(e -> degree(e, ω) == k, n)
+
+    # exact integral
+    weights[idx] *= poly_int(k, upper) - poly_int(k, lower)
+end
+
+# Lastly we normalize the weights just to be safe
+
+weights ./= maximum(abs.(weights))
+
+##### comparison
+# display(weights)
+# display(n)
+#####
+
+#=
 # Model of the system
 struct Parameters
     g
@@ -69,12 +104,12 @@ g_func(x) = [
 model = SOSModel(Mosek.Optimizer)
 
 ## Region of interest
-S = @set (c^2 + s^2 == 1)
+S = @set (c^2 + s^2 == 1) && ω <= 10 && ω >= 10
 
 ## Lyapunov function
 
 ### Symmetric matrix which is not necessarily PD
-@variable(model, P[1:m,1:m], Symmetric)
+@variable(model, P[1:m, 1:m], Symmetric)
 
 ### Value function
 V = n' * P * n
@@ -82,7 +117,7 @@ V = n' * P * n
 ### Constraints on the value function
 x_eq = [0.0, 1.0, 0.0]
 
-@constraint(model, V(x_eq) == 0) 
+@constraint(model, V(x_eq) == 0)
 @constraint(model, V(-x_eq) == 0) # double cover
 @constraint(model, V >= 0, domain = S)
 
@@ -106,15 +141,13 @@ R = 1e3
 @constraint(model, ξ' * Q * ξ + u^2 * R + dVdt >= 0, domain = S)
 
 ## Problem objective
-@objective(model, Max, tr(P))
-# @objective(model, Max, integration_weights' * P * integration_weights)
+# @objective(model, Max, tr(P))
 
 ## Optimization
 optimize!(model)
 display(termination_status(model))
 
 # Controller
-#=
 value_dVdx = 2 * differentiate(n, x)' * value(P) * n
 
 ctrl(state) = -0.5 * 1 / R * g' * map(i -> i(state), value_dVdx)
