@@ -91,8 +91,8 @@ x = [s, c, ω]
 
 # and `u` ≡ u[1]
 
-@polyvar M
-u = [M]
+@polyvar τ
+u = [τ]
 
 # Finally we define a vector of monomials for the Lyapunov function
 
@@ -122,7 +122,7 @@ D = @set (s^2 + c^2 == 1) && (ω >= -ω_max) && (ω <= ω_max)
 
 # and similarly the Bellman inequality
 
-S = @set D && (M >= -u_max) && (M <= u_max)
+S = @set D && (τ >= -u_max) && (τ <= u_max)
 
 dVdx = differentiate(V, x)
 
