@@ -123,10 +123,11 @@ end
 
 S = @set D && (u >= -u_max) && (u <= u_max)
 
-f = dynamics(x, u)
-l = running_cost(x, u)
-
-@constraint(model, l + differentiate(V, x)' * f >= 0, domain = S)
+@constraint(
+    model,
+    running_cost(x, u) + differentiate(V, x)' * dynamics(x, u) >= 0,
+    domain = S
+)
 
 # For the objective function, we need the weights by which to multiply
 # every coefficient of the value function to evaluate its integral on
