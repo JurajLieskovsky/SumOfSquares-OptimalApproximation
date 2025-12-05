@@ -126,7 +126,7 @@ else
     @set (s^2 + c^2 == 1) && (u >= -u_max) && (u <= u_max) && (ω >= lower) && (ω <= upper)
 end
 
-@constraint(model, l + differentiate(V, x) ⋅ f >= 0, domain = S)
+@constraint(model, l + differentiate(V, x)' * f >= 0, domain = S)
 
 ## Value function positivity
 D = if globally_stable
@@ -138,7 +138,7 @@ end
 @constraint(model, V >= 0, domain = D)
 
 ## Problem objective
-@objective(model, Max, weights ⋅ V.a)
+@objective(model, Max, weights' * V.a)
 
 ## Optimization
 optimize!(model)
