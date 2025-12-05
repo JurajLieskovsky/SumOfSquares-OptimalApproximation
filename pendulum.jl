@@ -42,7 +42,7 @@ dynamics(x) = [
     p.g * p.m * p.l * x[1] / (p.m * p.l^2)
 ]
 
-B = [0; 0; 1 / (p.m * p.l^2)]
+B = [0; 0; 1 / (p.m * p.l^2);;]
 
 # Additionally we will also define the jacobian that maps between ẋ and [ω ω̇], e.i.
 # ẋ = G(x) [ω ω̇], [ω ω̇] = G(x)' ẋ
@@ -60,9 +60,9 @@ x_eq = [0, 1.0, 0]
 # around which we will try to stabilize the system. As for the running cost, we use
 
 Q = 100 * I(3)
-R = 1
+R = I(1)
 
-running_cost(x, u) = (x - x_eq)' * Q * (x - x_eq) + u^2 * R
+running_cost(x, u) = (x - x_eq)' * Q * (x - x_eq) + u' * R * u
 
 # # Region of interest
 # In approximate dynamic programming we maximize the integral of the value
@@ -91,7 +91,8 @@ x = [s, c, ω]
 
 # and `u` ≡ u[1]
 
-@polyvar u
+@polyvar M
+u = [M]
 
 # Finally we define a vector of monomials for the Lyapunov function
 
@@ -121,7 +122,7 @@ D = @set (s^2 + c^2 == 1) && (ω >= -ω_max) && (ω <= ω_max)
 
 # and similarly the Bellman inequality
 
-S = @set D && (u >= -u_max) && (u <= u_max)
+S = @set D && (M >= -u_max) && (M <= u_max)
 
 dVdx = differentiate(V, x)
 
