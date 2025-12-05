@@ -5,10 +5,10 @@ using SumOfSquares
 using LinearAlgebra
 using SpecialFunctions
 
+using Dualization
 using Mosek, MosekTools
 using Clarabel
-import SCS
-using Dualization
+using SCS
 
 using DifferentialEquations
 using Plots
@@ -18,7 +18,7 @@ using Plots
 x = [s, c, ω]
 
 # lyapunov function monomials
-deg = 0:2
+deg = 0:4
 
 n = monomials(x, deg)
 
@@ -93,7 +93,7 @@ f_func(x, u) = [
 ]
 
 ## running_cost
-x_eq = [1.0, 0, 0]
+x_eq = [0, 1.0, 0]
 Q = diagm(5 * ones(3))
 R = 1
 
@@ -101,6 +101,8 @@ l_func(x, u) = (x - x_eq)' * Q * (x - x_eq) + u^2 * R
 
 # SOS Model
 model = SOSModel(dual_optimizer(SCS.Optimizer))
+# model = SOSModel(Mosek.Optimizer)
+# model = SOSModel(Clarabel.Optimizer)
 
 ## Input
 @polyvar u
@@ -117,6 +119,7 @@ l = l_func(x, u)
 
 ## Bellman inequality
 S = @set (s^2 + c^2 == 1) && (ω >= lower) && (ω <= upper) && (u >= -u_max) && (u <= u_max)
+# S = @set (s^2 + c^2 == 1) &&(u >= -u_max) && (u <= u_max)
 
 @constraint(
     model,
@@ -126,6 +129,7 @@ S = @set (s^2 + c^2 == 1) && (ω >= lower) && (ω <= upper) && (u >= -u_max) && 
 
 ## Value function positivity
 D = @set (s^2 + c^2 == 1) && (ω >= lower) && (ω <= upper)
+# D = @set (s^2 + c^2 == 1)
 
 @constraint(
     model,
@@ -140,6 +144,7 @@ D = @set (s^2 + c^2 == 1) && (ω >= lower) && (ω <= upper)
 optimize!(model)
 display(termination_status(model))
 
+# Plotting
 function value_func_value(α, β)
     x_i = [sin(α), cos(α), β]
     value(V)(x_i)
