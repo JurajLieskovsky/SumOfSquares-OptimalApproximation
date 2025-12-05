@@ -26,10 +26,12 @@ n = monomials(x, deg)
 # The region of interest is essentially the surface of a cylinder defined
 # by: `s^2 + c^2 == 1 && lower <= ω <= upper`
 
-lower = -pi
-upper = pi
+lower = -2 * pi
+upper = 2 * pi
 
 u_max = 1.8
+
+globally_stable = true
 
 # # Integration weights
 # For the objective function, we need the weights by which to multiply
@@ -118,24 +120,22 @@ l = l_func(x, u)
 @constraint(model, V(x_eq) == 0)
 
 ## Bellman inequality
-S = @set (s^2 + c^2 == 1) && (ω >= lower) && (ω <= upper) && (u >= -u_max) && (u <= u_max)
-# S = @set (s^2 + c^2 == 1) &&(u >= -u_max) && (u <= u_max)
+S = if globally_stable
+    @set (s^2 + c^2 == 1) && (u >= -u_max) && (u <= u_max)
+else
+    @set (s^2 + c^2 == 1) && (u >= -u_max) && (u <= u_max) && (ω >= lower) && (ω <= upper)
+end
 
-@constraint(
-    model,
-    l + differentiate(V, x) ⋅ f >= 0,
-    domain = S
-)
+@constraint(model, l + differentiate(V, x) ⋅ f >= 0, domain = S)
 
 ## Value function positivity
-D = @set (s^2 + c^2 == 1) && (ω >= lower) && (ω <= upper)
-# D = @set (s^2 + c^2 == 1)
+D = if globally_stable
+    @set (s^2 + c^2 == 1)
+else
+    @set (s^2 + c^2 == 1) && (ω >= lower) && (ω <= upper)
+end
 
-@constraint(
-    model,
-    V >= 0,
-    domain = D
-)
+@constraint(model, V >= 0, domain = D)
 
 ## Problem objective
 @objective(model, Max, weights ⋅ V.a)
@@ -154,7 +154,7 @@ end
 β = range(lower, upper, length=101)
 γ = @. value_func_value.(α', β)
 
-contourf(α, β, γ)
+contourf(α, β, γ, color=:turbo)
 
 
 #=
