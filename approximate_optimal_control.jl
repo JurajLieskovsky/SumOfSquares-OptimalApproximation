@@ -5,7 +5,8 @@ using SumOfSquares
 using LinearAlgebra
 using SpecialFunctions
 
-using Mosek, MosekTools
+# using Mosek, MosekTools
+using Clarabel
 
 using DifferentialEquations
 using Plots
@@ -26,6 +27,8 @@ n = monomials(x, deg)
 lower = -pi
 upper = pi
 
+u_max = 1.8
+
 # # Integration weights
 # For the objective function, we need the weights by which to multiply
 # every coefficient of the value function to evaluate its integral on
@@ -37,7 +40,7 @@ weights = ones(length(n))
 # sin(θ) and cos(θ) on the unit circle for weights:
 
 for a in deg, b in deg
-    # find all rows with specific degree
+    # find all monomials with specific degree of sin(θ) and cos(θ)
     idx = findall(e -> degree.(e, c) == a && degree(e, s) == b, n)
 
     # beta function formula if both are even, otherwise zero
@@ -53,7 +56,7 @@ end
 poly_int(d, ξ) = ξ^(d + 1) / (d + 1)
 
 for k in deg
-    # find all rows with specific degree
+    # find all monomials with specific degree of ω
     idx = findall(e -> degree(e, ω) == k, n)
 
     # exact integral
@@ -69,7 +72,6 @@ weights ./= maximum(abs.(weights))
 # display(n)
 #####
 
-#=
 # Model of the system
 struct Parameters
     g
@@ -77,16 +79,15 @@ struct Parameters
     l
 end
 
-p = Parameters(9.81, 0.2, 0.2)
+p = Parameters(9.81, 1, 0.5)
 
-## System's dynamics in a polynomial form (x[1] == cos(θ/2), x[2] == sin(θ/2))
-x_sin(x) = 2 * x[2] * x[1]
-x_cos(x) = x[1]^2 - x[2]^2
+## System's dynamics in a polynomial form where
+#  x[1] == sin(θ), x[2] == cos(θ), x[3] == ω
 
 f_func(x) = [
-    -0.5 * x_sin(x) * x[3],
-    0.5 * x_cos(x) * x[3],
-    -p.g * p.m * p.l * x_sin(x) / (p.m * p.l^2)
+    x[2] * x[3],
+    -x[1] * x[3],
+    p.g * p.m * p.l * x[1] / (p.m * p.l^2)
 ]
 
 g_func(x) = [
@@ -95,58 +96,87 @@ g_func(x) = [
     1 / (p.m * p.l^2)
 ]
 
-ξ_func(x) = [
-    x[1],
-    x[3]
-]
+
+## running_cost
+x_eq = [1.0, 0, 0]
+Q = diagm(5 * ones(3))
+R = 1
+
+l_func(x, u) = (x - x_eq)' * Q * (x - x_eq) + u^2 * R
 
 # SOS Model
-model = SOSModel(Mosek.Optimizer)
-
-## Region of interest
-S = @set (c^2 + s^2 == 1) && ω <= 10 && ω >= 10
-
-## Lyapunov function
-
-### Symmetric matrix which is not necessarily PD
-@variable(model, P[1:m, 1:m], Symmetric)
-
-### Value function
-V = n' * P * n
-
-### Constraints on the value function
-x_eq = [0.0, 1.0, 0.0]
-
-@constraint(model, V(x_eq) == 0)
-@constraint(model, V(-x_eq) == 0) # double cover
-@constraint(model, V >= 0, domain = S)
+model = SOSModel(Clarabel.Optimizer)
 
 ## Input
 @polyvar u
 
-## Lyapunov function derivative in time
-dVdx = differentiate(V, x) # = 2 * differentiate(n,x)' * P * n
+## polynomial expressions
 f = f_func(x)
 g = g_func(x)
-ξ = ξ_func(x)
+l = l_func(x, u)
 
-dVdt = dVdx' * (f + g * u)
+## Lyapunov function
+@variable(model, V, Poly(n))
 
-## LQR objective
-Q = diagm([10, 1])
-R = 1e3
+## Positive definite value function
+@constraint(model, V(x_eq) == 0)
 
 ## Problem constraints
-@constraint(model, dVdt <= 0, domain = S)
-@constraint(model, ξ' * Q * ξ + u^2 * R + dVdt >= 0, domain = S)
+sos_deg = 0:Int(ceil(deg.stop / 2) * 2)
+sos_n = monomials(x, sos_deg)
+
+### Bellman inequality
+@variable(model, λ_circ_bel, Poly(n))
+g_circ_bel = (s^2 + c^2 - 1)
+
+@variable(model, λ_vel_bel, SOSPoly(sos_n))
+g_vel_bel = (ω - upper) * (ω - lower)
+
+@variable(model, λ_inpt_bel, SOSPoly(sos_n))
+g_inpt_bel = (u - u_max) * (u + u_max)
+
+@constraint(
+    model,
+    l + differentiate(V, x)' * (f + g * u) +
+    λ_circ_bel * g_circ_bel +
+    λ_vel_bel * g_vel_bel +
+    λ_inpt_bel * g_inpt_bel >= 0
+)
+
+### Value positivity
+@variable(model, λ_circ_pos, Poly(n))
+g_circ_pos = (s^2 + c^2 - 1)
+
+@variable(model, λ_vel_pos, SOSPoly(sos_n))
+g_vel_pos = (ω - upper) * (ω - lower)
+
+@constraint(
+    model,
+    V +
+    λ_circ_pos * g_circ_pos +
+    λ_vel_pos * g_vel_pos >= 0
+)
 
 ## Problem objective
-# @objective(model, Max, tr(P))
+@objective(model, Max, weights' * V.a)
 
 ## Optimization
 optimize!(model)
 display(termination_status(model))
 
+function value_func_value(α, β)
+    x_i = [sin(α), cos(α), β]
+    value(V)(x_i)
+end
+
+α = range(-pi, pi, length=100)
+β = range(lower, upper, length=100)
+z = @. value_func_value.(α', β)
+
+contourf(α, β, z)
+
+
+#=
 # Controller
 value_dVdx = 2 * differentiate(n, x)' * value(P) * n
 
