@@ -121,11 +121,7 @@ end
 
 # and similarly the Bellman inequality
 
-S = if globally_stable
-    @set (s^2 + c^2 == 1) && (u >= -u_max) && (u <= u_max)
-else
-    @set (s^2 + c^2 == 1) && (u >= -u_max) && (u <= u_max) && (ω >= -ω_max) && (ω <= ω_max)
-end
+S = @set D && (u >= -u_max) && (u <= u_max)
 
 f = dynamics(x, u)
 l = running_cost(x, u)
