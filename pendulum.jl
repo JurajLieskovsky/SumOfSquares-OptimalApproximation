@@ -229,3 +229,15 @@ for (i, func) in enumerate([value_func_value, value_func_value_dot])
 end
 
 fig
+
+## Arrows
+#=
+function dx(α, β)
+    ξ = phase2x(α, β)
+    dzdt = jacobian(ξ)' * ctrl_dynamics(ξ)
+    Point2f(dzdt)
+end
+arr = dx.(θs, ωs)
+
+arrows2d(θ_range, ω_range, map(a->a[1], arr), map(a->a[2], arr), lengthscale=0.01)
+=#
