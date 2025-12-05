@@ -99,11 +99,6 @@ model = SOSModel(dual_optimizer(SCS.Optimizer))
 #src # model = SOSModel(Mosek.Optimizer)
 #src # model = SOSModel(Clarabel.Optimizer)
 
-# and converting functions into polynomial expressions
-
-f = dynamics(x, u)
-l = running_cost(x, u)
-
 # The Lyapunov function is simply a general purpose polynomial built from the
 # monomials
 
@@ -131,6 +126,9 @@ S = if globally_stable
 else
     @set (s^2 + c^2 == 1) && (u >= -u_max) && (u <= u_max) && (ω >= -ω_max) && (ω <= ω_max)
 end
+
+f = dynamics(x, u)
+l = running_cost(x, u)
 
 @constraint(model, l + differentiate(V, x)' * f >= 0, domain = S)
 
