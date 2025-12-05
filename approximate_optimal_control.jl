@@ -5,8 +5,10 @@ using SumOfSquares
 using LinearAlgebra
 using SpecialFunctions
 
-# using Mosek, MosekTools
+using Mosek, MosekTools
 using Clarabel
+import SCS
+using Dualization
 
 using DifferentialEquations
 using Plots
@@ -84,18 +86,11 @@ p = Parameters(9.81, 1, 0.5)
 ## System's dynamics in a polynomial form where
 #  x[1] == sin(θ), x[2] == cos(θ), x[3] == ω
 
-f_func(x) = [
+f_func(x, u) = [
     x[2] * x[3],
     -x[1] * x[3],
-    p.g * p.m * p.l * x[1] / (p.m * p.l^2)
+    (p.g * p.m * p.l * x[1] + u) / (p.m * p.l^2)
 ]
-
-g_func(x) = [
-    0,
-    0,
-    1 / (p.m * p.l^2)
-]
-
 
 ## running_cost
 x_eq = [1.0, 0, 0]
@@ -105,60 +100,41 @@ R = 1
 l_func(x, u) = (x - x_eq)' * Q * (x - x_eq) + u^2 * R
 
 # SOS Model
-model = SOSModel(Clarabel.Optimizer)
+model = SOSModel(dual_optimizer(SCS.Optimizer))
 
 ## Input
 @polyvar u
 
 ## polynomial expressions
-f = f_func(x)
-g = g_func(x)
+f = f_func(x, u)
 l = l_func(x, u)
 
 ## Lyapunov function
 @variable(model, V, Poly(n))
 
-## Positive definite value function
+## Equilibrium constraint
 @constraint(model, V(x_eq) == 0)
 
-## Problem constraints
-sos_deg = 0:Int(ceil(deg.stop / 2) * 2)
-sos_n = monomials(x, sos_deg)
-
-### Bellman inequality
-@variable(model, λ_circ_bel, Poly(n))
-g_circ_bel = (s^2 + c^2 - 1)
-
-@variable(model, λ_vel_bel, SOSPoly(sos_n))
-g_vel_bel = (ω - upper) * (ω - lower)
-
-@variable(model, λ_inpt_bel, SOSPoly(sos_n))
-g_inpt_bel = (u - u_max) * (u + u_max)
+## Bellman inequality
+S = @set (s^2 + c^2 == 1) && (ω >= lower) && (ω <= upper) && (u >= -u_max) && (u <= u_max)
 
 @constraint(
     model,
-    l + differentiate(V, x)' * (f + g * u) +
-    λ_circ_bel * g_circ_bel +
-    λ_vel_bel * g_vel_bel +
-    λ_inpt_bel * g_inpt_bel >= 0
+    l + differentiate(V, x) ⋅ f >= 0,
+    domain = S
 )
 
-### Value positivity
-@variable(model, λ_circ_pos, Poly(n))
-g_circ_pos = (s^2 + c^2 - 1)
-
-@variable(model, λ_vel_pos, SOSPoly(sos_n))
-g_vel_pos = (ω - upper) * (ω - lower)
+## Value function positivity
+D = @set (s^2 + c^2 == 1) && (ω >= lower) && (ω <= upper)
 
 @constraint(
     model,
-    V +
-    λ_circ_pos * g_circ_pos +
-    λ_vel_pos * g_vel_pos >= 0
+    V >= 0,
+    domain = D
 )
 
 ## Problem objective
-@objective(model, Max, weights' * V.a)
+@objective(model, Max, weights ⋅ V.a)
 
 ## Optimization
 optimize!(model)
@@ -169,11 +145,11 @@ function value_func_value(α, β)
     value(V)(x_i)
 end
 
-α = range(-pi, pi, length=100)
-β = range(lower, upper, length=100)
-z = @. value_func_value.(α', β)
+α = range(-pi, pi, length=101)
+β = range(lower, upper, length=101)
+γ = @. value_func_value.(α', β)
 
-contourf(α, β, z)
+contourf(α, β, γ)
 
 
 #=
