@@ -178,8 +178,9 @@ optimize!(model)
 display(termination_status(model))
 
 # # Controller
-# If the dynamics of our system can be written as f(x,u) = f₁(x) + B u and our running cost as
-# l(x,u) = l₁(x) + u' R u then obtaining the optimal input becomes a quadratic program in u
+# If the dynamics of our system can be written as f(x,u) = f₁(x) + B u and our
+# running cost as l(x,u) = l₁(x) + u' R u then obtaining the optimal input
+# becomes a quadratic program in u
 #nb # ```math
 #nb #  min_u l(x) + u' R u + V_x(x)' (f(x) + B u) \\
 #nb #  \text{s.t.} u_max <= u <= u_max
