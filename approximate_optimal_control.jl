@@ -5,9 +5,9 @@ using SumOfSquares
 using LinearAlgebra
 using SpecialFunctions
 
+using Dualization
 using SCS
 #src # using Mosek, MosekTools
-#src # using Dualization
 #src # using Clarabel
 
 using DifferentialEquations
