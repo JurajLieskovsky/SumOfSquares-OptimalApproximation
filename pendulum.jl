@@ -62,7 +62,7 @@ x_eq = [0, 1.0, 0]
 Q = 100 * I(3)
 R = I(1)
 
-running_cost(x, u) = (x - x_eq)' * Q * (x - x_eq) + u' * R * u
+running_cost(x) = (x - x_eq)' * Q * (x - x_eq)
 
 # # Region of interest
 # In approximate dynamic programming we maximize the integral of the value
@@ -128,7 +128,7 @@ dVdx = differentiate(V, x)
 
 @constraint(
     model,
-    running_cost(x, u) + dVdx' * (dynamics(x) + B * u) >= 0,
+    running_cost(x) + u' * R * u + dVdx' * (dynamics(x) + B * u) >= 0,
     domain = S
 )
 
