@@ -42,7 +42,7 @@ dynamics(x) = [
     p.g * p.m * p.l * x[1] / (p.m * p.l^2)
 ]
 
-B = [0; 0; 1 / (p.m * p.l^2);;]
+B = [0; 0; 1/(p.m*p.l^2);;]
 
 # Additionally we will also define the jacobian that maps between ẋ and [ω ω̇], e.i.
 # ẋ = G(x) [ω ω̇], [ω ω̇] = G(x)' ẋ
@@ -59,7 +59,7 @@ x_eq = [0, 1.0, 0]
 
 # around which we will try to stabilize the system. As for the running cost, we use
 
-Q = 100 * I(3)
+Q = 5 * I(3)
 R = I(1)
 
 running_cost(x) = (x - x_eq)' * Q * (x - x_eq)
@@ -81,18 +81,22 @@ u_max = 1.8
 # For the implementation we start by choosing the maximal polynomial degree used
 # in our value function
 
-deg = 0:6
+deg = 0:4
 
-# As the next step we define polynomial variables `s ≡ x[1]`, `c ≡ x[2]`,
+# As the next step we define polynomial variables `s ≡ x[1]`, `c ≡ x[2]`, and
 # `ω ≡ x[3]`
 
 @polyvar s c ω
 x = [s, c, ω]
 
-# and `u` ≡ u[1]
+# We can decide if we take the approach taken by L. Yang, H. Dai, A. Amice and R. Tedrake in "Approximate Optimal Controller Synthesis for Cart-Poles and Quadrotors via Sums-of-Squares" or we use a novel approach
 
-@polyvar τ
-u = [τ]
+novel = true
+
+if !novel
+    @polyvar τ
+    u = [τ]
+end
 
 # Finally we define a vector of monomials for the Lyapunov function
 
@@ -122,15 +126,31 @@ D = @set (s^2 + c^2 == 1) && (ω >= -ω_max) && (ω <= ω_max)
 
 # and similarly the Bellman inequality
 
-S = @set D && (τ >= -u_max) && (τ <= u_max)
-
+f = dynamics(x)
+l = running_cost(x)
 dVdx = differentiate(V, x)
 
-@constraint(
-    model,
-    running_cost(x) + u' * R * u + dVdx' * (dynamics(x) + B * u) >= 0,
-    domain = S
-)
+if novel
+    M = [
+        l+dVdx'*f 0.5*dVdx'*B
+        0.5*B'*dVdx R
+    ]
+
+    @constraint(model, M in PSDCone(), domain = D)
+
+    # constraints that don't make anything better
+    # @constraint(model, -0.5 * inv(R) * B' * dVdx .<= u_max, domain=D)
+    # @constraint(model, -0.5 * inv(R) * B' * dVdx .>= -u_max, domain=D)
+
+else
+    S = @set D && (τ >= -u_max) && (τ <= u_max)
+
+    @constraint(
+        model,
+        l + u' * R * u + dVdx' * (f + B * u) >= 0,
+        domain = S
+    )
+end
 
 # For the objective function, we need the weights by which to multiply
 # every coefficient of the value function to evaluate its integral on
@@ -194,7 +214,7 @@ ctrl(ξ) = map(
 
 ctrl_dynamics(ξ) = dynamics(ξ) + B * ctrl(ξ)
 
-dVdt(ξ) = map(e -> e(ξ), value.(dVdx))' * (dynamics(ξ) + B * ctrl(ξ))
+dVdt(ξ) = map(e -> e(ξ), value.(dVdx))' * ctrl_dynamics(ξ)
 
 # # Visualization of results
 # To reduce the dimensionally of figures, we will unfold the representation
@@ -209,8 +229,8 @@ value_func_value_dot(α, β) = dVdt(phase2x(α, β))
 
 # The countour plot of the value function can be produced as follow
 
-θ_range = range(-pi, pi, length=101)
-ω_range = range(-ω_max, ω_max, length=101)
+θ_range = range(-pi, pi, length=51)
+ω_range = range(-ω_max, ω_max, length=51)
 
 θs = [θ_i for θ_i in θ_range, _ in ω_range]
 ωs = [ω_i for _ in θ_range, ω_i in ω_range]
@@ -222,7 +242,7 @@ for (i, func) in enumerate([value_func_value, value_func_value_dot])
     values = func.(θs, ωs)
 
     contourf!(ax, θs, ωs, values)
-    contour!(ax, θs, ωs, values, levels=20, labels=true, color=:orange)
+    contour!(ax, θs, ωs, values, levels=10, labels=true, color=:white)
 
     if minimum(values) <= 0 && maximum(values) >= 0
         contour!(ax, θs, ωs, values, levels=[0], labels=true, color=:red)
@@ -232,13 +252,15 @@ end
 fig
 
 ## Arrows
-#=
-function dx(α, β)
+#= function dx(α, β)
     ξ = phase2x(α, β)
     dzdt = jacobian(ξ)' * ctrl_dynamics(ξ)
     Point2f(dzdt)
 end
 arr = dx.(θs, ωs)
 
-arrows2d(θ_range, ω_range, map(a->a[1], arr), map(a->a[2], arr), lengthscale=0.01)
-=#
+arr_norm = map(a -> norm(a), arr)
+arr_scaled = arr ./ arr_norm
+
+arrows2d(θ_range, ω_range, map(a->a[1], arr_scaled), map(a->a[2], arr_scaled), lengthscale=0.2) =#
+
