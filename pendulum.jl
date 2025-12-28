@@ -226,6 +226,7 @@ phase2x(α, β) = [sin(α), cos(α), β]
 
 value_func_value(α, β) = value(V)(phase2x(α, β))
 value_func_value_dot(α, β) = dVdt(phase2x(α, β))
+input_func_value(α, β) = ctrl(phase2x(α, β))[1]
 
 # The countour plot of the value function can be produced as follow
 
@@ -237,8 +238,10 @@ value_func_value_dot(α, β) = dVdt(phase2x(α, β))
 
 fig = Figure()
 
-for (i, func) in enumerate([value_func_value, value_func_value_dot])
-    ax = Axis(fig[i, 1], xlabel="θ", ylabel="ω", title=(i == 1) ? "V" : "dVdt")
+titles = ["V", "dVdt", "u"]
+
+for (i, func) in enumerate([value_func_value, value_func_value_dot, input_func_value])
+    ax = Axis(fig[i, 1], xlabel="θ", ylabel="ω", title=titles[i])
     values = func.(θs, ωs)
 
     contourf!(ax, θs, ωs, values)
